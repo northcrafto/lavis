@@ -435,6 +435,460 @@ document.querySelectorAll(".pen").forEach((el) => io.observe(el.closest("h2")));
 
 The line drawing on view is the one entrance allowed to run when content scrolls in, because the text itself is already there: nothing waits to appear.
 
+## 7. The AI chat box
+
+Every AI assistant or chat on a site or in an app (a support bot, a writing helper, an in-product assistant, a page like "Ask our AI") uses this one layout. It is the same box every time, so people who have used one Lavis assistant know the next one. Only the colours and the copy change. A floating help bubble in the corner may open it, but what opens is this box, full height.
+
+![The chat box with a conversation, the side menu and the round composer](assets/chat.png)
+
+**The layout:**
+
+- **Side menu** on the left (268 px): the assistant's name in the display face, then *New chat*, *Search chats* (a field that looks like a row until you click it) and any extra rows the product has (*Memories*, *Projects*). Below them every conversation, newest first, grouped under plain grey labels: Today, Yesterday, Previous 7 days, Previous 30 days, Older. The open conversation has a soft fill. A bin icon shows on hover. Every row is a full round pill.
+- **Header** above the chat: the assistant's name with the open conversation's title under it in grey. While it thinks the title says so.
+- **Empty conversation:** a greeting in the middle of the area. The accent spark, then "Hi, {name}." (or "Hi!" when the name is unknown) on one line and "What can I help you with?" in grey on the next, both in the display face. One sentence of help under it, and three suggestions as quiet rows with an arrow that turns accent on hover. A click puts the text in the field, it does not send.
+- **Messages** in a column at most 760 px wide. The assistant writes plain text with no bubble, no avatar and no name. Only the person's own messages sit in a bubble: right-aligned, 20 px radius, filled with the text colour at 7 %. Under each message a row of round icon buttons (copy; edit on your own messages), visible on hover and always on the last message.
+- **What the assistant does** (saves a memory, changes a setting, opens something, converts a file) is a calm grey row with a 16 px icon, a medium-weight label and the value: "Memory updated  Prefers short answers". Never a card, never a tinted box. A memory row opens the memories when clicked.
+- **Composer** at the bottom, same width as the messages: the model picker above it on the left (a round outline button with the model name and a chevron; the menu opens upwards with a name, a one-line description and a tick on the chosen one), then the field: a 28 px round box with a round **+** on the left, the growing text area and the round send button on the right. The **+** opens a menu **above the button**, never below, and turns into a cross while open. One small grey line under it ("The assistant can be wrong.").
+- **Phone (under 860 px):** the side menu leaves the layout and slides in from the left over the chat (0.42 s, `cubic-bezier(.32,.72,0,1)`) with a dimmed scrim; a three-line button in the header opens it, a cross closes it. At 390 px the field, the picker and the messages use the full width with 12 to 16 px margins.
+
+**The behaviour:**
+
+- **Enter sends, Shift+Enter makes a new line.** Ignore Enter while an IME is composing. The field grows with the text up to 180 px, then scrolls. The send button is disabled (35 % opacity) while the field is empty or an answer is being written.
+- **Thinking:** before the first word arrives a row shows the spark turning a quarter turn at a time and the word "Thinking" breathing in opacity. Nothing else animates.
+- **Streaming:** the answer is rendered as it arrives, with a small accent caret after the last word. If the backend only returns whole answers, reveal it word by word (about 30 ms a word, faster for long answers) so it still reads as writing. Markdown is rendered after escaping: paragraphs, lists, bold, inline code, https links only.
+- **Autoscroll:** the view follows the text down while it streams. As soon as the person scrolls up it stops following, and it picks up again when they scroll back to the bottom. Sending always jumps to the bottom.
+- **Conversations are kept** (in `localStorage` or on the server) with a title from the first message, and the side menu updates the moment a message is sent. Editing a message removes it and everything after it and puts the text back in the field.
+- **One menu open at a time.** A click outside or Esc closes it (Esc also closes the side menu on a phone).
+- **Errors are answers.** A failed request shows a plain sentence from the assistant ("Something went wrong. Try again in a moment.") in the same place a reply would be, never a red banner.
+
+**Wiring it up.** Everything lives in the one script below; only `CONFIG.respond` talks to your backend. It gets the history and a callback for each piece of text, and resolves when the answer is done. A streaming endpoint (server-sent events or a plain text stream):
+
+```js
+async respond(messages, onText, { model, signal }) {
+  const res = await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, model }) });
+  if (!res.ok) throw new Error(await res.text());
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (;;) { const { value, done } = await reader.read(); if (done) break; onText(value); }
+}
+```
+
+An endpoint that returns the whole answer as JSON: `const { reply } = await res.json(); for (const w of reply.split(/(\s+)/)) { onText(w); await new Promise((r) => setTimeout(r, 28)); }`.
+
+Set `--chat-display` to the site's display face and `--chat-font` to its text face. The surface tokens (`--chat-bg`, `--chat-side`, `--chat-field`, `--chat-ink` …) map to the site's own background, paper and text colours. In a site that already has dark mode tokens, point them at those instead of the `prefers-color-scheme` block. A live copy is in `docs/chat.html`.
+
+### CSS
+
+```css
+/* ── Lavis AI chat box. Colours come from --sig-* (section 1) plus five surface tokens. ── */
+:root {
+  --sig-accent: #e8622c; --sig-btn: #16161a; --sig-btn-ink: #ffffff; --sig-fill-top: #f08a5d; --sig-fill-bottom: #e8622c;
+  --chat-bg: #f7f5f0; --chat-side: #efece5; --chat-field: #ffffff; --chat-ink: #16161a; --chat-mut: #6b6a66;
+  --chat-faint: #a3a19b; --chat-line: rgb(22 22 26 / .12); --chat-line-strong: rgb(22 22 26 / .24);
+  --chat-hover: rgb(22 22 26 / .06); --chat-me: rgb(22 22 26 / .07);
+  --chat-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --chat-display: Georgia, "Times New Roman", serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --sig-btn: #eeede8; --sig-btn-ink: #16161a;
+  --chat-bg: #191816; --chat-side: #161513; --chat-field: #22211f; --chat-ink: #eeede8; --chat-mut: #a2a097;
+  --chat-faint: #77756d; --chat-line: rgb(255 255 255 / .09); --chat-line-strong: rgb(255 255 255 / .18);
+  --chat-hover: rgb(255 255 255 / .06); --chat-me: rgb(255 255 255 / .08); } }
+:root[data-theme="dark"] {
+  --sig-btn: #eeede8; --sig-btn-ink: #16161a;
+  --chat-bg: #191816; --chat-side: #161513; --chat-field: #22211f; --chat-ink: #eeede8; --chat-mut: #a2a097;
+  --chat-faint: #77756d; --chat-line: rgb(255 255 255 / .09); --chat-line-strong: rgb(255 255 255 / .18);
+  --chat-hover: rgb(255 255 255 / .06); --chat-me: rgb(255 255 255 / .08); }
+
+
+/* .liq comes from section 1 */
+
+.chat { position: relative; display: flex; height: 100%; min-height: 0; }
+.chat :focus-visible { outline: 2px solid var(--sig-accent); outline-offset: 2px; }
+.chat button { font: inherit; color: inherit; }
+
+/* Side menu: new chat, search, then every conversation grouped by day */
+.c-side { flex: 0 0 268px; width: 268px; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--chat-side); border-right: 1px solid var(--chat-line); z-index: 20; }
+.c-brand { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 10px 0 18px; font: 500 19px var(--chat-display); }
+.c-brand .grow { flex: 1; }
+.c-nav { display: flex; flex-direction: column; gap: 1px; padding: 2px 10px 8px; }
+.c-item { display: flex; align-items: center; gap: 11px; width: 100%; height: 40px; padding: 0 12px; border: 0; border-radius: 999px; background: none; font-size: 15px; text-align: left; cursor: pointer; transition: background .15s; }
+.c-item:hover { background: var(--chat-hover); }
+.c-item svg { width: 18px; height: 18px; flex: none; color: var(--chat-mut); }
+.c-search { cursor: text; }
+.c-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.c-search input::placeholder { color: var(--chat-ink); opacity: 1; }
+.c-search:focus-within { background: var(--chat-field); box-shadow: inset 0 0 0 1px var(--chat-line); }
+.c-search:focus-within input::placeholder { color: var(--chat-faint); }
+.c-list { flex: 1; overflow-y: auto; padding: 4px 10px 18px; }
+.c-lbl { padding: 16px 12px 6px; font-size: 13px; font-weight: 600; color: var(--chat-mut); }
+.c-conv { position: relative; display: flex; align-items: center; width: 100%; height: 38px; padding: 0 40px 0 12px; border: 0; border-radius: 999px; background: none; color: var(--chat-mut); font-size: 15px; text-align: left; cursor: pointer; transition: background .15s, color .15s; }
+.c-conv span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.c-conv:hover { background: var(--chat-hover); color: var(--chat-ink); }
+.c-conv.on { background: var(--chat-me); color: var(--chat-ink); font-weight: 500; }
+.c-conv .x { position: absolute; right: 5px; top: 5px; width: 28px; height: 28px; border-radius: 50%; display: none; place-items: center; }
+.c-conv:hover .x, .c-conv.on .x { display: grid; }
+.c-conv .x:hover { background: var(--chat-hover); }
+.c-conv .x svg { width: 15px; height: 15px; }
+.c-none { padding: 14px 12px; font-size: 14px; color: var(--chat-mut); line-height: 1.5; }
+.c-scrim { display: none; }
+
+/* Main column */
+.c-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.c-head { flex: none; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 16px; }
+.c-head .t { font-weight: 600; font-size: 15px; line-height: 1.2; min-width: 0; }
+.c-head small { display: block; font-weight: 400; font-size: 13px; color: var(--chat-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; }
+.c-ib { width: 38px; height: 38px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--chat-mut); cursor: pointer; transition: background .15s, color .15s; }
+.c-ib:hover { background: var(--chat-hover); color: var(--chat-ink); }
+.c-ib svg { width: 19px; height: 19px; }
+.c-open, .c-close { display: none !important; }
+
+.c-log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 28px; display: flex; flex-direction: column; gap: 22px; }
+.c-log > * { flex: 0 0 auto; width: 100%; max-width: 760px; margin-inline: auto; }
+
+/* Greeting when the conversation is empty */
+.c-hero { margin-block: auto; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px 4px; animation: c-in .3s ease-out both; }
+.c-hero .c-spark { width: 34px; height: 34px; margin-bottom: 16px; }
+.c-hero h1 { font: 400 clamp(26px, 4vw, 34px)/1.15 var(--chat-display); letter-spacing: -.02em; }
+.c-hero h1 span { display: block; color: var(--chat-mut); }
+.c-hero p { margin-top: 10px; max-width: 40ch; font-size: 15.5px; line-height: 1.55; color: var(--chat-mut); }
+.c-sugg { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 460px; margin-top: 24px; }
+.c-sugg button { display: flex; justify-content: space-between; gap: 10px; padding: 12px 18px; border: 0; border-radius: 999px; background: none; color: var(--chat-mut); font-size: 15px; text-align: left; cursor: pointer; transition: background .15s, color .15s; }
+.c-sugg button:hover { background: var(--chat-hover); color: var(--chat-ink); }
+.c-sugg button span { order: 2; color: var(--chat-faint); transition: color .15s, transform .2s; }
+.c-sugg button:hover span { color: var(--sig-accent); transform: translateX(2px); }
+
+/* Messages: the assistant writes plain text, only your own messages sit in a bubble */
+.c-msg { display: flex; flex-direction: column; animation: c-in .2s ease-out both; }
+@keyframes c-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.c-msg .bubble { min-width: 0; overflow-wrap: anywhere; }
+.c-msg.ai .bubble { font-size: 16px; line-height: 1.7; }
+.c-msg.me { align-items: flex-end; }
+.c-msg.me .bubble { max-width: 82%; padding: 10px 16px; border-radius: 20px; background: var(--chat-me); font-size: 15.5px; line-height: 1.55; white-space: pre-wrap; }
+.bubble p { margin: 0 0 .75em; } .bubble p:last-child { margin: 0; }
+.bubble ul, .bubble ol { margin: 0 0 .75em; padding-left: 1.4em; } .bubble li { margin: .25em 0; } .bubble li::marker { color: var(--chat-mut); }
+.bubble code { font: 14px ui-monospace, Menlo, monospace; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--chat-line); }
+.bubble a { color: inherit; text-decoration-color: var(--sig-accent); text-underline-offset: 3px; }
+.c-caret { display: inline-block; width: .5em; height: 1em; margin-left: 2px; vertical-align: -.12em; border-radius: 2px; background: var(--sig-accent); animation: c-blink 1s steps(2) infinite; }
+@keyframes c-blink { 50% { opacity: 0; } }
+
+/* Icon row under each message: copy, edit */
+.acts { display: flex; gap: 2px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
+.c-msg:hover .acts, .c-msg.last .acts, .acts:focus-within { opacity: 1; }
+.c-msg.streaming .acts { display: none; }
+.ab { width: 32px; height: 32px; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--chat-mut); cursor: pointer; transition: background .15s, color .15s; }
+.ab:hover { background: var(--chat-hover); color: var(--chat-ink); }
+.ab svg { width: 16px; height: 16px; }
+@media (hover: none) { .acts { opacity: 1; } }
+
+/* What the assistant does (memories, actions): a calm grey row with an icon, never a box */
+.c-step { display: inline-flex; align-items: center; gap: 8px; width: auto !important; padding: 2px 0; border: 0; background: none; font-size: 14px; line-height: 1.4; color: var(--chat-mut); text-align: left; animation: c-in .25s ease-out both; }
+.c-log > .c-step { width: 100% !important; }
+.c-step svg { width: 16px; height: 16px; flex: none; }
+.c-step b { font-weight: 500; color: var(--chat-ink); opacity: .82; }
+.c-step .v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.c-step { cursor: pointer; }
+button.c-step:hover b { opacity: 1; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Thinking: the spark turns a quarter at a time, the label breathes (transform and opacity only) */
+.c-think { display: inline-flex; align-items: center; gap: 10px; color: var(--chat-mut); font-size: 15px; }
+.c-think .tt { animation: c-breathe 1.8s ease-in-out infinite; }
+@keyframes c-breathe { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+.c-spark { width: 20px; height: 20px; flex: none; color: var(--sig-accent); }
+.c-spark path { transform-box: view-box; transform-origin: 12px 12px; }
+.c-think .c-spark path { animation: c-turn 1.9s cubic-bezier(.65,0,.25,1) infinite; }
+@keyframes c-turn { 0% { transform: rotate(0) scale(1); } 38% { transform: rotate(90deg) scale(.8); } 58% { transform: rotate(90deg) scale(1.06); } 72%, 100% { transform: rotate(90deg) scale(1); } }
+
+/* Composer: model picker, plus menu that opens ABOVE its button, the round field, the round send button */
+.c-comp { flex: none; padding: 6px 20px 14px; }
+.c-comp > * { max-width: 760px; margin-inline: auto; }
+.c-pop { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 30; min-width: 250px; padding: 6px; border-radius: 22px; border: 1px solid var(--chat-line); background: var(--chat-field); box-shadow: 0 16px 40px -12px rgb(0 0 0 / .3); animation: c-in .15s ease-out both; }
+.c-pop[hidden] { display: none; }
+.c-pi { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 16px; background: none; font-size: 15px; text-align: left; cursor: pointer; }
+.c-pi:hover { background: var(--chat-hover); }
+.c-pi svg { width: 18px; height: 18px; flex: none; color: var(--chat-mut); }
+.c-pi .txt { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.c-pi .txt b { font-size: 14.5px; font-weight: 600; } .c-pi .txt span { font-size: 13px; color: var(--chat-mut); }
+.c-pi .tick { visibility: hidden; color: var(--sig-accent); } .c-pi[aria-checked="true"] .tick { visibility: visible; }
+.c-sep { height: 1px; margin: 4px 8px; background: var(--chat-line); }
+.c-model { position: relative; display: flex; margin-bottom: 8px; }
+.c-model-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px 0 14px; border-radius: 999px; border: 1px solid var(--chat-line); background: none; font-size: 14px; font-weight: 600; cursor: pointer; transition: border-color .15s; }
+.c-model-btn:hover, .c-model-btn[aria-expanded="true"] { border-color: var(--chat-line-strong); }
+.c-model-btn svg { width: 13px; height: 13px; color: var(--chat-mut); transition: transform .18s; }
+.c-model-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.c-hold { position: relative; }
+.c-field { display: flex; align-items: flex-end; gap: 6px; padding: 8px; border: 1px solid var(--chat-line-strong); border-radius: 28px; background: var(--chat-field); transition: border-color .15s; }
+.c-field:focus-within { border-color: color-mix(in srgb, var(--chat-ink) 45%, transparent); }
+.c-field textarea { flex: 1; min-height: 38px; max-height: 180px; padding: 8px 4px; border: 0; outline: 0; background: none; color: var(--chat-ink); font: 16px/1.45 var(--chat-font); resize: none; }
+.c-field textarea::placeholder { color: var(--chat-faint); }
+.c-field textarea:focus-visible { outline: 0; }   /* the field itself shows focus */
+.c-plus[aria-expanded="true"] { background: var(--chat-hover); color: var(--chat-ink); }
+.c-plus svg { transition: transform .2s; } .c-plus[aria-expanded="true"] svg { transform: rotate(45deg); }
+.c-send { width: 38px; height: 38px; flex: none; display: grid; place-items: center; cursor: pointer; }
+.c-send svg { width: 18px; height: 18px; }
+.c-send:disabled { opacity: .35; pointer-events: none; }
+.c-note { margin-top: 8px; text-align: center; font-size: 13px; color: var(--chat-faint); }
+
+/* Phone: the side menu slides in from the left over the chat */
+@media (max-width: 860px) {
+  .c-side { position: absolute; inset: 0 auto 0 0; width: min(300px, 86vw); transform: translate3d(-100%, 0, 0); transition: transform .42s cubic-bezier(.32,.72,0,1), box-shadow .42s ease; }
+  .chat.side-open .c-side { transform: none; box-shadow: 16px 0 40px rgb(0 0 0 / .25); }
+  .c-scrim { display: block; position: absolute; inset: 0; z-index: 15; background: rgb(0 0 0 / .35); opacity: 0; visibility: hidden; transition: opacity .42s ease, visibility 0s linear .42s; }
+  .chat.side-open .c-scrim { opacity: 1; visibility: visible; transition: opacity .42s ease; }
+  .c-open, .c-close { display: grid !important; }
+  .c-head { height: 52px; padding: 0 10px; }
+  .c-log { padding: 4px 16px 24px; }
+  .c-comp { padding: 4px 12px 10px; }
+  .c-msg.me .bubble { max-width: 88%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c-msg, .c-hero, .c-step, .c-pop { animation: none; }
+  .c-think .tt, .c-think .c-spark path, .c-caret { animation: none; }
+  .c-side, .c-scrim { transition: none !important; }
+  .liq::before { border-radius: 0; bottom: 0; height: 100%; transition: transform .2s ease; }
+  .liq:hover::after, .liq:focus-visible::after { transition: opacity 0s .2s; }
+}
+```
+
+### HTML
+
+```html
+<div class="chat" id="chat">
+  <aside class="c-side" aria-label="Conversations">
+    <div class="c-brand">Assistant<span class="grow"></span>
+      <button class="c-ib c-close" type="button" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <nav class="c-nav">
+      <button class="c-item c-new" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>New chat</button>
+      <label class="c-item c-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" placeholder="Search chats" autocomplete="off"></label>
+      <button class="c-item c-mem" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 0 0-5.9-.6A3 3 0 0 0 4 9.5a3 3 0 0 0 0 5A3 3 0 0 0 8 19a3 3 0 0 0 4 1 3 3 0 0 0 4-1 3 3 0 0 0 4-4.5 3 3 0 0 0 0-5A3 3 0 0 0 17.9 4.4 3 3 0 0 0 12 5Z"/><path d="M12 5v15"/></svg>Memories</button>
+    </nav>
+    <div class="c-list"></div>
+  </aside>
+  <div class="c-scrim"></div>
+  <main class="c-main">
+    <header class="c-head">
+      <button class="c-ib c-open" type="button" aria-label="Show conversations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg></button>
+      <span class="t">Assistant<small class="c-title">Ask me anything</small></span>
+    </header>
+    <div class="c-log" aria-live="polite"></div>
+    <div class="c-comp">
+      <div class="c-model">
+        <button class="c-model-btn" type="button" aria-haspopup="menu" aria-expanded="false"><span class="name"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg></button>
+        <div class="c-pop c-model-menu" role="menu" hidden></div>
+      </div>
+      <div class="c-hold">
+        <div class="c-pop c-plus-menu" role="menu" hidden>
+          <button class="c-pi c-attach" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></svg>Upload a file</button>
+          <div class="c-sep"></div>
+          <button class="c-pi c-new" type="button" role="menuitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>New chat</button>
+        </div>
+        <div class="c-field">
+          <button class="c-ib c-plus" type="button" aria-label="Add files and more" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <textarea rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
+          <button class="liq c-send" type="button" aria-label="Send" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+        </div>
+      </div>
+      <div class="c-note">The assistant can be wrong. Never share passwords.</div>
+    </div>
+  </main>
+</div>
+```
+
+### JavaScript
+
+```js
+/* ── Behaviour ── Wire `respond` to your backend. It gets the history and a callback for each piece of text,
+   and resolves when the answer is complete. Everything else (layout, streaming, autoscroll, keys) is done here. */
+const CONFIG = {
+  name: "",                                  // the signed-in user's first name, or "" for "Hi!"
+  storageKey: "chat-conversations",
+  models: [
+    { id: "fast", name: "Fast", about: "Quick answers" },
+    { id: "smart", name: "Smart", about: "Best for hard questions" },
+  ],
+  suggestions: ["Explain this in plain words", "Help me write a reply", "What can you do?"],
+  // Demo: streams a canned answer word by word. Replace with your API (see lavis.md section 7).
+  async respond(messages, onText, { model, signal }) {
+    const answer = "Here is a short answer.\n\n- It streams word by word\n- The view follows the text down\n- Scroll up and it stops following\n\nI saved that you like short answers. [[memory: Prefers short answers]]";
+    for (const part of answer.split(/(\s+)/)) { if (signal.aborted) return; await new Promise((r) => setTimeout(r, 28)); onText(part); }
+  },
+};
+
+(function (cfg) {
+  const root = document.getElementById("chat"), $ = (s) => root.querySelector(s);
+  const log = $(".c-log"), inp = $("textarea"), send = $(".c-send"), list = $(".c-list"), q = $(".c-search input");
+  const icon = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
+  const SPARK = '<svg class="c-spark" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5c.5 4.6 2.4 7 9.5 9.5-7.1 2.5-9 4.9-9.5 9.5-.5-4.6-2.4-7-9.5-9.5 7.1-2.5 9-4.9 9.5-9.5z"/></svg>';
+  const I = {
+    copy: icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
+    ok: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+    edit: icon('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/>'),
+    brain: icon('<path d="M12 5a3 3 0 0 0-5.9-.6A3 3 0 0 0 4 9.5a3 3 0 0 0 0 5A3 3 0 0 0 8 19a3 3 0 0 0 4 1 3 3 0 0 0 4-1 3 3 0 0 0 4-4.5 3 3 0 0 0 0-5A3 3 0 0 0 17.9 4.4 3 3 0 0 0 12 5Z"/>'),
+    trash: icon('<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'),
+    tick: '<svg class="tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7"/></svg>',
+  };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const inline = (t) => t.replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  function md(src) {   // paragraphs, lists, bold, code, https links; everything is escaped first
+    let html = "", list = null, para = [];
+    const fp = () => { if (para.length) { html += "<p>" + inline(para.join("<br>")) + "</p>"; para = []; } };
+    const fl = () => { if (list) { html += "</" + list + ">"; list = null; } };
+    for (const ln of esc(src).split("\n")) {
+      const m = /^\s*(?:[-*]|(\d+)[.)])\s+(.*)$/.exec(ln);
+      if (!ln.trim()) { fp(); fl(); }
+      else if (m) { const t = m[1] ? "ol" : "ul"; fp(); if (list !== t) { fl(); html += "<" + t + ">"; list = t; } html += "<li>" + inline(m[2]) + "</li>"; }
+      else { fl(); para.push(ln); }
+    }
+    fp(); fl(); return html;
+  }
+
+  /* Conversations live in localStorage: { list: [{ id, title, ts, messages: [{ role, content }] }], active } */
+  let store = { list: [], active: null }, model = cfg.models[0].id, busy = false, ctrl = null;
+  try { store = JSON.parse(localStorage.getItem(cfg.storageKey)) || store; } catch {}
+  const save = () => { try { localStorage.setItem(cfg.storageKey, JSON.stringify({ list: store.list.slice(-50), active: store.active })); } catch {} renderSide(); };
+  const current = () => store.list.find((c) => c.id === store.active);
+  function newChat() { if (busy) stop(); store.active = null; render(); renderSide(); setTitle(); inp.focus(); }
+
+  /* Autoscroll: follow the text down until the reader scrolls up, pick it up again at the bottom */
+  let follow = true, lastTop = 0;
+  log.addEventListener("wheel", (e) => { if (e.deltaY < 0) follow = false; }, { passive: true });
+  log.addEventListener("touchmove", () => { follow = false; }, { passive: true });
+  log.addEventListener("scroll", () => { if (log.scrollTop > lastTop && log.scrollHeight - log.scrollTop - log.clientHeight < 60) follow = true; lastTop = log.scrollTop; }, { passive: true });
+  const toBottom = (force) => { if (force) follow = true; if (follow) log.scrollTop = log.scrollHeight; };
+
+  function hero() {
+    const h = document.createElement("div"); h.className = "c-hero";
+    h.innerHTML = SPARK + "<h1>" + (cfg.name ? "Hi, " + esc(cfg.name) + "." : "Hi!") + "<span>What can I help you with?</span></h1>"
+      + "<p>Ask a question, paste some text or upload a file.</p>"
+      + '<div class="c-sugg">' + cfg.suggestions.map((s) => '<button type="button"><span aria-hidden="true">→</span>' + esc(s) + "</button>").join("") + "</div>";
+    h.querySelectorAll(".c-sugg button").forEach((b, i) => b.addEventListener("click", () => { inp.value = cfg.suggestions[i]; grow(); inp.focus(); }));
+    log.append(h);
+  }
+  function ab(svg, label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "ab"; b.title = label; b.setAttribute("aria-label", label); b.innerHTML = svg; b.onclick = () => fn(b); return b; }
+  function copyBtn(get) { return ab(I.copy, "Copy", (b) => { navigator.clipboard?.writeText(get()); b.innerHTML = I.ok; setTimeout(() => (b.innerHTML = I.copy), 1400); }); }
+  function bubble(m, idx) {
+    log.querySelector(".c-hero")?.remove();
+    const el = document.createElement("div"); el.className = "c-msg " + (m.role === "user" ? "me" : "ai");
+    el.innerHTML = '<div class="bubble"></div><div class="acts"></div>';
+    const b = el.querySelector(".bubble"), acts = el.querySelector(".acts");
+    if (m.role === "user") { b.textContent = m.content; acts.append(ab(I.edit, "Edit", () => editFrom(idx)), copyBtn(() => m.content)); }
+    else { b.innerHTML = md(m.content); acts.append(copyBtn(() => m.content)); }
+    log.append(el); markLast(); toBottom(m.role === "user"); return el;
+  }
+  const markLast = () => { const all = log.querySelectorAll(".c-msg"); all.forEach((x, i) => x.classList.toggle("last", i === all.length - 1)); };
+  // A grey row for what the assistant does. Clicking a memory row opens the memories.
+  function step(svg, label, value, onClick) {
+    const s = document.createElement(onClick ? "button" : "div"); s.className = "c-step";
+    if (onClick) { s.type = "button"; s.onclick = onClick; }
+    s.innerHTML = svg + "<b>" + esc(label) + "</b>" + (value ? '<span class="v">' + esc(value) + "</span>" : "");
+    log.append(s); toBottom(); return s;
+  }
+  function render() {
+    log.innerHTML = ""; follow = true;
+    const c = current();
+    if (!c || !c.messages.length) return hero();
+    c.messages.forEach(bubble); toBottom(true);
+  }
+  function setTitle(t) { const c = current(); $(".c-title").textContent = t || (c ? c.title : "Ask anything"); }
+
+  async function submit() {
+    const text = inp.value.trim(); if (!text || busy) return;
+    let c = current();
+    if (!c) { c = { id: "c" + Date.now(), title: text.slice(0, 48), ts: Date.now(), messages: [] }; store.list.push(c); store.active = c.id; }
+    c.messages.push({ role: "user", content: text }); c.ts = Date.now(); save();
+    inp.value = ""; grow(); bubble(c.messages.at(-1), c.messages.length - 1);
+    await answer(c);
+  }
+  async function answer(c) {
+    busy = true; sync(); setTitle("Thinking");
+    const think = document.createElement("div"); think.className = "c-think"; think.setAttribute("role", "status");
+    think.innerHTML = SPARK + '<span class="tt">Thinking</span>'; log.append(think); toBottom();
+    let text = "", el = null, b = null;
+    const caret = '<span class="c-caret" aria-hidden="true"></span>';
+    ctrl = new AbortController();
+    try {
+      await cfg.respond(c.messages.map(({ role, content }) => ({ role, content })), (piece) => {
+        if (!el) { think.remove(); el = bubble({ role: "assistant", content: "" }); el.classList.add("streaming"); b = el.querySelector(".bubble"); }
+        text += piece; b.innerHTML = md(text.replace(/\[\[memory:[^\]]*(\]\]|$)/g, ""));
+        let tail = b.lastElementChild || b; if (tail.matches("ul, ol")) tail = tail.lastElementChild;
+        tail.insertAdjacentHTML("beforeend", caret); toBottom();
+      }, { model, signal: ctrl.signal });
+    } catch (e) { if (!el) { think.remove(); el = bubble({ role: "assistant", content: "" }); b = el.querySelector(".bubble"); } text = text || "Something went wrong. Try again in a moment."; }
+    think.remove();
+    if (!el) { el = bubble({ role: "assistant", content: "" }); b = el.querySelector(".bubble"); }
+    const memories = [...text.matchAll(/\[\[memory:\s*([^\]]+)\]\]/g)].map((m) => m[1].trim());
+    text = text.replace(/\[\[memory:[^\]]*\]\]/g, "").trim();
+    el.classList.remove("streaming"); b.innerHTML = md(text);
+    c.messages.push({ role: "assistant", content: text }); save();
+    el.querySelector(".acts").replaceChildren(copyBtn(() => text));
+    memories.forEach((m) => step(I.brain, "Memory updated", m, () => alert("Open your memories panel here")));
+    busy = false; ctrl = null; sync(); setTitle(); markLast(); toBottom();
+  }
+  function stop() { ctrl?.abort(); busy = false; sync(); }
+  function editFrom(idx) { const c = current(); if (busy || !c) return; inp.value = c.messages[idx].content; c.messages.splice(idx); save(); render(); grow(); inp.focus(); }
+
+  /* Composer: Enter sends, Shift+Enter is a new line, the field grows with the text */
+  function grow() { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 180) + "px"; sync(); }
+  const sync = () => { send.disabled = busy || !inp.value.trim(); };
+  inp.addEventListener("input", grow);
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+  send.addEventListener("click", submit);
+
+  /* Menus above the field: the plus menu and the model picker. One open at a time, Esc or a click outside closes. */
+  const pops = [[$(".c-plus"), $(".c-plus-menu")], [$(".c-model-btn"), $(".c-model-menu")]];
+  const closePops = () => pops.forEach(([b, m]) => { m.hidden = true; b.setAttribute("aria-expanded", "false"); });
+  pops.forEach(([b, m]) => b.addEventListener("click", (e) => { e.stopPropagation(); const open = m.hidden; closePops(); m.hidden = !open; b.setAttribute("aria-expanded", String(open)); }));
+  document.addEventListener("click", (e) => { if (!e.target.closest(".c-pop")) closePops(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePops(); root.classList.remove("side-open"); } });
+  root.querySelectorAll(".c-new").forEach((b) => b.addEventListener("click", () => { closePops(); newChat(); root.classList.remove("side-open"); }));
+  $(".c-attach").addEventListener("click", () => { closePops(); /* open your file input here */ });
+  function renderModels() {
+    const m = cfg.models.find((x) => x.id === model); $(".c-model-btn .name").textContent = m.name;
+    const menu = $(".c-model-menu"); menu.innerHTML = "";
+    cfg.models.forEach((x) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "c-pi"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(x.id === model));
+      b.innerHTML = '<span class="txt"><b>' + esc(x.name) + "</b><span>" + esc(x.about) + "</span></span>" + I.tick;
+      b.onclick = () => { model = x.id; renderModels(); closePops(); inp.focus(); }; menu.append(b);
+    });
+  }
+
+  /* Side menu: grouped by day, searchable, delete on hover */
+  function group(ts) { const d = new Date(ts), t = new Date(); t.setHours(0, 0, 0, 0); const n = (t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5; return n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? "Previous 7 days" : n < 30 ? "Previous 30 days" : "Older"; }
+  function renderSide() {
+    const term = q.value.trim().toLowerCase();
+    const items = store.list.filter((c) => c.messages.length && (!term || c.title.toLowerCase().includes(term) || c.messages.some((m) => m.content.toLowerCase().includes(term)))).sort((a, b) => b.ts - a.ts);
+    list.innerHTML = items.length ? "" : '<div class="c-none">' + (term ? "No chats match." : "Your chats will show up here.") + "</div>";
+    let last = "";
+    for (const c of items) {
+      const g = group(c.ts); if (g !== last) { list.insertAdjacentHTML("beforeend", '<div class="c-lbl">' + g + "</div>"); last = g; }
+      const b = document.createElement("button"); b.type = "button"; b.className = "c-conv" + (c.id === store.active ? " on" : "");
+      b.innerHTML = "<span>" + esc(c.title) + '</span><i class="x" title="Delete chat">' + I.trash + "</i>";
+      b.onclick = (e) => {
+        if (busy) return;
+        if (e.target.closest(".x")) { store.list = store.list.filter((x) => x !== c); if (store.active === c.id) store.active = null; save(); render(); setTitle(); return; }
+        store.active = c.id; save(); render(); setTitle(); root.classList.remove("side-open");
+      };
+      list.append(b);
+    }
+  }
+  q.addEventListener("input", renderSide);
+  $(".c-open").addEventListener("click", () => root.classList.add("side-open"));
+  $(".c-close").addEventListener("click", () => root.classList.remove("side-open"));
+  $(".c-scrim").addEventListener("click", () => root.classList.remove("side-open"));
+  $(".c-mem").addEventListener("click", () => alert("Open your memories panel here"));
+
+  renderModels(); render(); renderSide(); setTitle(); inp.focus();
+})(CONFIG);
+```
+
+**Rules for the chat box:**
+
+- The send button is `.liq`, round. The **+**, the icon buttons and every row in the side menu and the menus are full round too. No square corners anywhere in the box except the field's 28 px and the menus' 22 px.
+- No pill badges: the plan, the model and the counters are plain text. A model the person cannot use says so in its description line, not in a "PRO" tag.
+- No accent-tinted boxes: notices, file chips and memories are grey rows. The accent is for the spark, the caret, the tick and the send button's fill.
+- No avatars next to messages, no assistant name above answers, no timestamps on every line.
+- Motion stays inside the forbidden list: messages enter with 4 px of travel in 0.2 s, the spark and the caret loop on `transform` and `opacity` only, and there is no scroll-linked animation, no 3D and no hover tilt.
+- Copy has no dashes (no en or em dash); write two sentences or use a comma.
+
 ## Exceptions to general design-skill rules
 
 Lavis is meant to sit on top of whatever design guidance you use. Where they disagree, these win:
@@ -443,3 +897,5 @@ Lavis is meant to sit on top of whatever design guidance you use. Where they dis
 - **The liquid fill and the underlines count as motivated motion.** Both are feedback on hover and focus.
 - **The menu is not replaced** by other menu patterns (gooey menus, mega menus and the like).
 - **The FAQ roll is allowed** although it takes 0.45 s and moves more than 12 px: it is the answer to a click, not an entrance.
+- **The chat box's thinking spark and streaming caret may loop** while an answer is on its way. They animate only `transform` and `opacity` and stop when the answer is done.
+- **The side menu of the chat box is a slide-in drawer** on phones. That is the chat layout, not the site menu, which stays the circle reveal.

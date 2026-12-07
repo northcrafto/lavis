@@ -1,6 +1,6 @@
 ---
 name: lavis
-description: Lavis, a signature kit for websites. Use it EVERY time a site, landing page, shop or redesign is built or reworked, alongside any design skill or on its own. Liquid-fill buttons, underlines that draw in, a hamburger that morphs to a cross with a circle-reveal menu, unDraw figures recoloured to the site palette. No 3D, no hover tilt, no scroll-linked animation.
+description: Lavis, a signature kit for websites. Use it EVERY time a site, landing page, shop or redesign is built or reworked, and every time an AI assistant or chat box is built into a site or app, alongside any design skill or on its own. Liquid-fill buttons, underlines that draw in, a hamburger that morphs to a cross with a circle-reveal menu, unDraw figures recoloured to the site palette, one AI chat box layout. No 3D, no hover tilt, no scroll-linked animation.
 ---
 
 # Lavis
@@ -18,6 +18,7 @@ Two smaller details also come back every time:
 
 - **The account link.** On a site with accounts, the header and the hamburger menu say "Sign in" to a signed-out visitor and "My account" ("Mitt konto") to a signed-in one. Both read the same state.
 - **Questions roll out.** An FAQ or any other accordion always slides open and slides shut. It never just appears.
+- **The AI chat box.** Any AI assistant or chat on a site or in an app uses the same box (lavis.md section 7): a side menu with the conversations, the greeting "Hi, {name}." in the middle when it is empty, answers as plain text with only your own messages in a bubble, what the assistant does as grey rows, and a round composer with the model picker above it and a **+** menu that opens above its button. Streaming text, autoscroll that stops when you scroll up, Enter to send and Shift+Enter for a new line.
 
 **Forbidden:** nothing that tilts or moves when the pointer is over images or cards, no slow or scroll-linked fade-ins, no loops that repaint the page (`background-position`, `filter`), no 3D (depth scenes, Three.js, CSS 3D), and never the same background in every section (at least two full-width colour changes). No pill badges or small rounded labels (a word in a tinted bubble, like a "Pro" tag), no boxes tinted with the accent colour, no gradient avatars, and no controls left in the browser's default blue.
 
@@ -33,6 +34,7 @@ Two smaller details also come back every time:
 - Hamburger with cross morph, circle reveal and numbered links on mobile.
 - If the site has accounts: the header and the menu show "My account" when signed in, "Sign in" otherwise.
 - Every FAQ or accordion rolls out and back (checked in a real browser, opening and closing).
+- Every AI chat is the Lavis chat box: side menu, greeting, bubble only on your own messages, grey action rows, round composer with picker and **+** menu above, streaming with autoscroll, Enter sends, Shift+Enter new line, checked at 390 px and in light and dark.
 - No 3D, no hover tilt on images or cards, entrances at most 0.45 s, at least two full-width colour changes.
 - No pill badges or tinted bubble labels anywhere, no accent-tinted boxes, no gradient avatars, no default-blue radios, checkboxes or focus rings.
 - Every button is clickable according to `document.elementFromPoint`, on desktop and mobile.
@@ -42,5 +44,6 @@ Two smaller details also come back every time:
 
 ## Files
 
-- `lavis.md`: all the code (CSS, React/Motion menu, framework-free menu, the FAQ roll, the account link), the forbidden list and the rules for the figures.
+- `lavis.md`: all the code (CSS, React/Motion menu, framework-free menu, the FAQ roll, the account link, the AI chat box), the forbidden list and the rules for the figures.
 - `docs/index.html`: a small page showing every effect (live at https://northcrafto.github.io/lavis/).
+- `docs/chat.html`: the AI chat box on its own, working, with a demo answer that streams (https://northcrafto.github.io/lavis/chat.html).

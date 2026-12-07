@@ -26,6 +26,7 @@ Lavis is a skill for [Claude Code](https://claude.com/claude-code) and other cod
 | **The figures** | Flat hand-drawn people from [unDraw](https://undraw.co), recoloured to the site palette and composed into scenes of their own. |
 | **The account link** | On a site with accounts the header and the menu say "Sign in" when signed out and "My account" when signed in. |
 | **Questions roll out** | An FAQ or accordion always slides open and shut. It never just appears. |
+| **The AI chat box** | One layout for every AI assistant: conversations in a side menu, a greeting when it is empty, a round composer with a model picker and a **+** menu, streaming answers. [Try it](https://northcrafto.github.io/lavis/chat.html). |
 
 ## The details, on a real site
 
@@ -58,6 +59,10 @@ All of these are recorded on [adraze.app](https://adraze.app).
 <img src="assets/figures.png" alt="Four hand-drawn figures holding up a flag between two poles, in the site's orange" width="760">
 
 **The figures.** unDraw people in the site's own colours, in a scene only that site has. They stand on the ground.
+
+<img src="assets/chat.png" alt="An AI chat box: conversations in a side menu, a reply in plain text, a grey memory row and a round composer with a model picker" width="760">
+
+**The AI chat box.** Every AI assistant gets the same box. Answers are plain text, only your own messages sit in a bubble, and what the assistant does shows as a quiet grey row.
 </div>
 
 ## What it forbids
@@ -102,7 +107,7 @@ Without an agent: copy the CSS from [`lavis.md`](lavis.md), set the five `--sig-
 ```
 SKILL.md      the rules an agent follows on every build
 lavis.md      all the code, the forbidden list and the rules for the figures
-docs/         the demo page
+docs/         the demo page and the chat box demo (chat.html)
 ```
 
 ## Credits
